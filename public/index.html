@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>WebRTC Video Call</title>
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.0/dist/css/bootstrap.min.css"
+        rel="stylesheet" crossorigin="anonymous">
+  <link rel="stylesheet" href="styles.css">
+  <style>
+    /* Lobby overlay */
+    #lobby-overlay {
+      position: fixed; inset: 0; background: #111;
+      display: flex; align-items: center; justify-content: center;
+      z-index: 1000;
+    }
+    #lobby-overlay.hidden { display: none; }
+    .lobby-card {
+      background: #1c1c2e; border: 1px solid #2a2a4a;
+      border-radius: 16px; padding: 36px; width: 100%; max-width: 440px;
+    }
+    .room-code {
+      font-size: 2.2rem; font-weight: 800; letter-spacing: 0.3em;
+      color: #0dcaf0; font-family: monospace;
+    }
+    .share-link {
+      background: #0d1117; border: 1px solid #0d6efd;
+      border-radius: 8px; padding: 10px 14px;
+      font-family: monospace; font-size: 0.82rem;
+      color: #7eb8ff; word-break: break-all;
+    }
+  </style>
+</head>
+<body class="bg-dark text-white">
+
+<!-- ── LOBBY OVERLAY ─────────────────────────────────────────────────────── -->
+<div id="lobby-overlay">
+  <div class="lobby-card text-center">
+    <div class="mb-4">
+      <div style="font-size:2rem">📡</div>
+      <h3 class="mt-2 fw-bold text-info">WebRTC Video Call</h3>
+    </div>
+
+    <!-- Step 1: Create -->
+    <div id="step-create">
+      <button id="btn-create-room" class="btn btn-primary w-100 mb-3">🔗 Create Room</button>
+      <div class="text-muted small mb-3">— or join with a code —</div>
+      <div class="input-group mb-2">
+        <input id="input-room-code" type="text" class="form-control bg-dark text-white border-secondary text-center"
+               placeholder="XXXXXX" maxlength="6"
+               style="letter-spacing:0.25em; font-size:1.1rem; text-transform:uppercase">
+        <button id="btn-join-room" class="btn btn-outline-info">Join</button>
+      </div>
+      <p id="join-error" class="text-danger small" style="display:none">Room not found — check the code.</p>
+    </div>
+
+    <!-- Step 2: Share (shown after create) -->
+    <div id="step-share" style="display:none">
+      <p class="text-muted small mb-1">Send this link to the other person:</p>
+      <div id="share-link-box" class="share-link mb-2">…</div>
+      <button id="btn-copy-link" class="btn btn-outline-light btn-sm mb-3">📋 Copy Link</button>
+      <div class="mb-3">
+        <span class="text-muted small">Room code: </span>
+        <span id="code-display" class="room-code">——</span>
+      </div>
+      <button id="btn-start-call" class="btn btn-success w-100">📞 Start Call</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── ORIGINAL CALL UI (unchanged) ─────────────────────────────────────── -->
+<div class="container py-3">
+
+  <!-- Header bar -->
+  <div class="row mb-3 align-items-center g-2">
+    <div class="col-auto">
+      <span class="fw-bold text-info">📡 WebRTC Call</span>
+      <span id="room-badge" class="badge bg-info bg-opacity-25 text-info ms-2" style="display:none"></span>
+    </div>
+    <div class="col-auto">
+      <span class="badge bg-secondary">You: <strong id="user-name">—</strong></span>
+    </div>
+    <div class="col-auto">
+      <button id="call"   class="btn btn-primary   btn-sm" style="display:none">📞 Call</button>
+      <button id="hangup" class="btn btn-danger     btn-sm ms-1" disabled>📵 Hang Up</button>
+    </div>
+    <div id="answer" class="col"></div>
+  </div>
+
+  <!-- Device selectors -->
+  <div class="row mb-3 g-2">
+    <div class="col-auto">
+      <label class="form-label small text-muted mb-1">Camera</label>
+      <select id="video-input" class="form-select form-select-sm bg-dark text-white border-secondary"></select>
+    </div>
+    <div class="col-auto">
+      <label class="form-label small text-muted mb-1">Mic in</label>
+      <select id="audio-input" class="form-select form-select-sm bg-dark text-white border-secondary"></select>
+    </div>
+    <div class="col-auto">
+      <label class="form-label small text-muted mb-1">Audio out</label>
+      <select id="audio-output" class="form-select form-select-sm bg-dark text-white border-secondary"></select>
+    </div>
+    <div class="col-auto align-self-end">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" id="toggle-audio" checked>
+        <label class="form-check-label small" for="toggle-audio">Mic</label>
+      </div>
+    </div>
+    <div class="col-auto align-self-end">
+      <div class="form-check form-switch mb-0">
+        <input class="form-check-input" type="checkbox" id="toggle-video" checked>
+        <label class="form-check-label small" for="toggle-video">Camera</label>
+      </div>
+    </div>
+  </div>
+
+  <!-- Videos -->
+  <div id="videos">
+    <div id="video-wrapper">
+      <div id="waiting">Waiting for other person…</div>
+      <video class="video-player" id="local-video" autoplay playsinline muted></video>
+      <div class="video-label">You</div>
+    </div>
+    <div id="remote-wrapper">
+      <video class="video-player" id="remote-video" autoplay playsinline></video>
+      <div class="video-label" id="remote-label">Remote</div>
+      <div id="conn-state" class="conn-badge">⏳ waiting</div>
+    </div>
+  </div>
+
+  <!-- Recording + screen share -->
+  <div class="row mt-3 g-2">
+    <div class="col-auto">
+      <button id="start-record" class="btn btn-outline-success btn-sm" disabled>⏺ Record</button>
+      <button id="stop-record"  class="btn btn-outline-warning btn-sm ms-1" disabled>⏹ Stop</button>
+      <button id="play-record"  class="btn btn-outline-info    btn-sm ms-1" disabled>▶ Play</button>
+    </div>
+    <div class="col-auto">
+      <button id="share-screen" class="btn btn-outline-secondary btn-sm" disabled>🖥 Share Screen</button>
+    </div>
+  </div>
+
+  <pre id="status-log" class="status-log small mt-3 text-success"></pre>
+</div>
+
+<script src="/socket.io/socket.io.js"></script>
+<script src="stunServers.js"></script>
+<script src="scripts.js"></script>
+<script src="socketListeners.js"></script>
+<script>
+// ── Lobby Logic ───────────────────────────────────────────────────────────────
+(async function() {
+  const overlay   = document.getElementById('lobby-overlay');
+  const stepCreate = document.getElementById('step-create');
+  const stepShare  = document.getElementById('step-share');
+
+  function enterCall(code, asCaller) {
+    currentRoomCode = code;
+    isCallerRole    = asCaller;
+    overlay.classList.add('hidden');
+    document.getElementById('user-name').textContent = userName;
+    const badge = document.getElementById('room-badge');
+    badge.textContent = 'Room: ' + code;
+    badge.style.display = '';
+    if (asCaller) call(); // trigger the original call() from scripts.js
+  }
+
+  // Create room
+  document.getElementById('btn-create-room').addEventListener('click', async () => {
+    const res  = await fetch('/api/room', { method: 'POST' });
+    const data = await res.json();
+    const url  = location.origin + '/?room=' + data.code;
+    document.getElementById('share-link-box').textContent = url;
+    document.getElementById('code-display').textContent   = data.code;
+    stepCreate.style.display = 'none';
+    stepShare.style.display  = '';
+    // Store code for start-call button
+    stepShare.dataset.code = data.code;
+  });
+
+  document.getElementById('btn-copy-link').addEventListener('click', () => {
+    const url = document.getElementById('share-link-box').textContent;
+    navigator.clipboard.writeText(url).then(() => {
+      document.getElementById('btn-copy-link').textContent = '✅ Copied!';
+      setTimeout(() => document.getElementById('btn-copy-link').textContent = '📋 Copy Link', 2000);
+    });
+  });
+
+  document.getElementById('btn-start-call').addEventListener('click', () => {
+    enterCall(stepShare.dataset.code, true);
+  });
+
+  // Join room
+  async function tryJoin(code) {
+    if (!code) return;
+    code = code.toUpperCase();
+    const res  = await fetch('/api/room/' + code);
+    const data = await res.json();
+    if (!data.exists) {
+      document.getElementById('join-error').style.display = '';
+      return;
+    }
+    document.getElementById('join-error').style.display = 'none';
+    enterCall(code, false);
+  }
+
+  document.getElementById('btn-join-room').addEventListener('click', () => {
+    tryJoin(document.getElementById('input-room-code').value.trim());
+  });
+  document.getElementById('input-room-code').addEventListener('keydown', e => {
+    if (e.key === 'Enter') tryJoin(e.target.value.trim());
+  });
+
+  // Auto-join if URL has ?room=CODE
+  const urlRoom = new URLSearchParams(location.search).get('room');
+  if (urlRoom) {
+    // Small delay so socket connects first
+    setTimeout(() => tryJoin(urlRoom), 500);
+  }
+})();
+</script>
+</body>
+</html>

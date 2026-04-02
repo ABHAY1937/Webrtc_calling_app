@@ -1,0 +1,34 @@
+node_modules/
+logs/
+recordings/
+*.log
+
+# Certs (never commit real certs)
+# Keep cert.key and cert.crt out of git for production
+# The self-signed dev certs are included as an exception
+# certs/cert.key
+# certs/cert.crt
+
+# Environment — NEVER commit .env with real tokens
+.env
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Editor
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+
+# YOLO model weights (large files)
+*.pt
+*.onnx
